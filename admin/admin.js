@@ -141,11 +141,28 @@
         });
     }
 
+    const SOCIAL_ICON_IDS = ['github', 'instagram', 'steam', 'youtube', 'twitter', 'x', 'spotify', 'discord', 'twitch', 'reddit', 'telegram', 'tiktok', 'bluesky', 'mastodon', 'linkedin', 'soundcloud', 'tumblr', 'pinterest', 'gitlab', 'rss'];
+
+    function ensureIconDatalist() {
+        if (document.getElementById('socialIconIds')) return;
+        const list = document.createElement('datalist');
+        list.id = 'socialIconIds';
+        SOCIAL_ICON_IDS.forEach((id) => {
+            const option = document.createElement('option');
+            option.value = id;
+            list.append(option);
+        });
+        document.body.append(list);
+    }
+
     function renderSocials() {
+        ensureIconDatalist();
         const root = document.getElementById('socialsEditor'); root.replaceChildren();
         content.socials.forEach((item,index) => {
             const row = document.createElement('div'); row.className = 'repeat-row';
-            row.append(field('Icon id',item.id,(v)=>{item.id=v;}), field('Label',item.label,(v)=>{item.label=v;}), field('URL',item.url,(v)=>{item.url=v;}), checkbox('Visible',item.enabled,(v)=>{item.enabled=v;}), removeButton('socials',index,renderSocials)); root.append(row);
+            const idField = field('Icon id',item.id,(v)=>{item.id=v;});
+            idField.querySelector('input').setAttribute('list','socialIconIds');
+            row.append(idField, field('Label',item.label,(v)=>{item.label=v;}), field('URL',item.url,(v)=>{item.url=v;}), checkbox('Visible',item.enabled,(v)=>{item.enabled=v;}), removeButton('socials',index,renderSocials)); root.append(row);
         });
     }
 
