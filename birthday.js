@@ -264,6 +264,7 @@ body.bday-on .music-button { box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 10px
     .bday-signal, .bday-signal-label::after, .profile-row.bday-age, body.bday-on .celestial-frame, body.bday-on .music-button { animation: none !important; }
     .bday-petals { display: none; }
 }
+`;
 
     function injectStyles() {
         if (byId(STYLE_ID)) return;
