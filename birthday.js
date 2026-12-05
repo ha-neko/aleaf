@@ -1,0 +1,577 @@
+/*
+ * birthday.js - quiet birthday event for the aleaf site.
+ *
+ * Instead of adding party props, the site marks the day in its own language:
+ *   - the live-signal panel receives an "incoming signal" card with a message
+ *     and a way into the guestbook ("leave a little signal")
+ *   - the 25:00 crest, status bar, scrapbook stamp and "on repeat" slot are rewritten
+ *   - the AGE row in profile notes is highlighted ("new today")
+ *   - sakura petals (the site's own #i-petal symbol) drift down slowly
+ *   - a few stars in the signal panel turn warm, the frame breathes in sakura pink
+ *   - the mp3 is replaced by a music-box Happy Birthday synthesised with Web Audio
+ *     (no audio file), controlled by the existing music button
+ *
+ * Triggers on site.birthDate (month + day, browser local time) and switches by
+ * itself when midnight passes while the page is open.
+ *
+ * Testing: ?birthday=1 forces on, ?birthday=0 forces off, ?bdaydebug=1 logs.
+ * Console API: window.ALEAF_BIRTHDAY.{isActive(), isPlaying(), start(), stop(), evaluate()}
+ */
+(function () {
+    'use strict';
+
+    const CONFIG = {
+        forceParam: 'birthday',
+        debugParam: 'bdaydebug',
+        checkIntervalMs: 15000,
+        name: 'a leaf',
+        tempoBpm: 100,
+        volume: 0.26,
+        loopGapBeats: 3,
+        lookaheadSec: 3,
+        petalCount: 16,
+        petalCountSmall: 9,
+        starWarmRatio: 0.35,
+        warmStar: '#ffe3a8',
+        muteKey: 'aleaf-bday-muted'
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const DEBUG = params.has(CONFIG.debugParam);
+    const log = (...args) => { if (DEBUG) console.log('[birthday]', ...args); };
+    const warn = (...args) => console.warn('[birthday]', ...args);
+    const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const byId = (id) => document.getElementById(id);
+    const rand = (min, max) => min + Math.random() * (max - min);
+    const pad = (n) => String(n).padStart(2, '0');
+
+    const store = {
+        get(key) { try { return sessionStorage.getItem(key); } catch (_) { return null; } },
+        set(key, value) { try { sessionStorage.setItem(key, value); } catch (_) { /* storage can be blocked */ } }
+    };
+
+    /* ---------- date logic ---------- */
+
+    function forcedState() {
+        const value = (params.get(CONFIG.forceParam) || '').toLowerCase();
+        if (['1', 'true', 'on'].includes(value)) return true;
+        if (['0', 'false', 'off'].includes(value)) return false;
+        return null;
+    }
+
+    function parseBirth(text) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || '').trim());
+        if (!match) return null;
+        const birth = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+        if (birth.month < 1 || birth.month > 12 || birth.day < 1 || birth.day > 31) return null;
+        return birth;
+    }
+
+    function isLeap(year) { return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0; }
+
+    function isBirthdayToday(birth, now) {
+        const month = now.getMonth() + 1;
+        const day = now.getDate();
+        if (birth.month === month && birth.day === day) return true;
+        // Feb 29 birthdays are marked on Feb 28 in non-leap years.
+        return birth.month === 2 && birth.day === 29 && month === 2 && day === 28 && !isLeap(now.getFullYear());
+    }
+
+    function currentBirth() {
+        return parseBirth(window.ALEAF_CONTENT && window.ALEAF_CONTENT.site && window.ALEAF_CONTENT.site.birthDate);
+    }
+
+    /* ---------- music-box Happy Birthday (Web Audio, no audio file) ---------- */
+
+    const Jingle = (function () {
+        const NOTE_OFFSETS = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+        // [note, beats]; 3/4 time with a one-beat pickup, 25 beats total.
+        const MELODY = [
+            ['G4', 0.75], ['G4', 0.25], ['A4', 1], ['G4', 1], ['C5', 1], ['B4', 2],
+            ['G4', 0.75], ['G4', 0.25], ['A4', 1], ['G4', 1], ['D5', 1], ['C5', 2],
+            ['G4', 0.75], ['G4', 0.25], ['G5', 1], ['E5', 1], ['C5', 1], ['B4', 1], ['A4', 1],
+            ['F5', 0.75], ['F5', 0.25], ['E5', 1], ['C5', 1], ['D5', 1], ['C5', 3]
+        ];
+        const C = { bass: 'C3', chord: ['E3', 'G3', 'C4'] };
+        const G = { bass: 'G2', chord: ['B3', 'D4', 'G3'] };
+        const BARS = [C, G, G, C, C, G, C, C];
+        const MELODY_BEATS = MELODY.reduce((sum, item) => sum + item[1], 0);
+
+        let ctx = null;
+        let master = null;
+        let comp = null;
+        let timer = 0;
+        let playing = false;
+        let nextStart = 0;
+        const active = new Set();
+
+        function freq(name) {
+            const match = /^([A-G])(\d)$/.exec(name);
+            if (!match) throw new Error(`invalid note name: ${name}`);
+            return 440 * Math.pow(2, (NOTE_OFFSETS[match[1]] + (Number(match[2]) - 4) * 12) / 12);
+        }
+
+        function ensureContext() {
+            if (ctx) return ctx;
+            const AudioCtor = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtor) throw new Error('Web Audio API is not supported in this browser');
+            ctx = new AudioCtor();
+            return ctx;
+        }
+
+        function track(osc) {
+            active.add(osc);
+            osc.onended = () => { active.delete(osc); try { osc.disconnect(); } catch (_) { /* already gone */ } };
+        }
+
+        // Music-box tone: pure fundamental plus a short bright partial, struck and left to ring.
+        function bell(f, t, ring, level) {
+            const parts = [
+                { ratio: 1, gain: 1, ringScale: 1 },
+                { ratio: 4, gain: 0.16, ringScale: 0.3 },
+                { ratio: 2, gain: 0.12, ringScale: 0.5 }
+            ];
+            parts.forEach((part) => {
+                const osc = ctx.createOscillator();
+                const env = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = f * part.ratio;
+                osc.connect(env);
+                env.connect(master);
+                const len = ring * part.ringScale;
+                env.gain.setValueAtTime(0.0001, t);
+                env.gain.exponentialRampToValueAtTime(level * part.gain, t + 0.006);
+                env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+                track(osc);
+                osc.start(t);
+                osc.stop(t + len + 0.05);
+            });
+        }
+
+        function scheduleLoop(requestedStart) {
+            const startAt = Math.max(requestedStart, ctx.currentTime + 0.05);
+            const beat = 60 / CONFIG.tempoBpm;
+            let t = startAt;
+            MELODY.forEach(([name, beats]) => {
+                const dur = beats * beat;
+                bell(freq(name), t, Math.max(dur * 1.9, 0.9), 0.8);
+                t += dur;
+            });
+            BARS.forEach((bar, index) => {
+                const barStart = startAt + (1 + index * 3) * beat;
+                bell(freq(bar.bass), barStart, beat * 2.2, 0.42);
+                [1, 2].forEach((offset) => {
+                    bar.chord.forEach((note) => bell(freq(note), barStart + offset * beat, beat * 1.1, 0.12));
+                });
+            });
+            nextStart = startAt + (MELODY_BEATS + CONFIG.loopGapBeats) * beat;
+            log('loop scheduled, next at', nextStart.toFixed(2));
+        }
+
+        function tick() {
+            if (!playing) return;
+            try {
+                if (ctx.currentTime > nextStart - CONFIG.lookaheadSec) scheduleLoop(nextStart);
+            } catch (error) {
+                warn('scheduler error:', error.message);
+            }
+        }
+
+        async function start() {
+            if (playing) return true;
+            let c;
+            try {
+                c = ensureContext();
+            } catch (error) {
+                warn(error.message);
+                return false;
+            }
+            if (c.state !== 'running') {
+                try {
+                    await Promise.race([c.resume(), new Promise((resolve) => setTimeout(resolve, 500))]);
+                } catch (_) { /* resume can reject before a user gesture */ }
+            }
+            if (c.state !== 'running') {
+                log('audio blocked until a user gesture');
+                return false;
+            }
+            if (playing) return true;
+            master = c.createGain();
+            master.gain.setValueAtTime(0.0001, c.currentTime);
+            master.gain.exponentialRampToValueAtTime(CONFIG.volume, c.currentTime + 0.4);
+            comp = c.createDynamicsCompressor();
+            master.connect(comp);
+            comp.connect(c.destination);
+            playing = true;
+            scheduleLoop(c.currentTime + 0.1);
+            timer = window.setInterval(tick, 250);
+            log('jingle started');
+            return true;
+        }
+
+        function stop() {
+            if (!playing) return;
+            playing = false;
+            window.clearInterval(timer);
+            const c = ctx;
+            const m = master;
+            const cm = comp;
+            const nodes = Array.from(active);
+            try {
+                m.gain.cancelScheduledValues(c.currentTime);
+                m.gain.setValueAtTime(Math.max(m.gain.value, 0.0001), c.currentTime);
+                m.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.35);
+            } catch (_) { /* node may already be torn down */ }
+            window.setTimeout(() => {
+                nodes.forEach((osc) => { try { osc.stop(); } catch (_) { /* already stopped */ } });
+                try { m.disconnect(); cm.disconnect(); } catch (_) { /* already disconnected */ }
+            }, 450);
+            log('jingle stopped');
+        }
+
+        return { start, stop, isPlaying: () => playing };
+    })();
+
+    /* ---------- styles: only the site's own colours and fonts ---------- */
+
+    const STYLE_ID = 'bdayStyles';
+    const CSS = `
+.bday-signal { position: relative; z-index: 1; margin-top: 12px; padding: 14px 16px 15px; border: 1px solid rgba(243,183,200,.42); border-radius: 8px;
+    background: linear-gradient(150deg, rgba(243,183,200,.13), rgba(136,68,153,.1)); animation: bdayArrive .9s ease both; }
+.bday-signal::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,227,168,.7), transparent); }
+.bday-signal-label { display: flex; align-items: center; gap: 6px; color: var(--primary); text-transform: uppercase; letter-spacing: .14em; font: 700 8px "Montserrat", sans-serif; }
+.bday-signal-label svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
+.bday-signal-label::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: #ffe3a8; box-shadow: 0 0 8px 2px rgba(255,227,168,.6); animation: bdayBlink 2.4s ease-in-out infinite; }
+.bday-signal h3 { margin: 7px 0 0; color: #fff; font: 600 italic 25px/1.15 "Cormorant Garamond", serif; letter-spacing: -.01em; }
+.bday-signal p { margin: 6px 0 0; color: var(--night-muted); font: 500 12px/1.5 "Nunito", sans-serif; }
+.bday-signal button { margin-top: 11px; min-height: 30px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(243,183,200,.45); border-radius: 999px;
+    color: #f5d7e7; background: rgba(0,0,0,.15); text-transform: uppercase; letter-spacing: .12em; font: 700 8px "Montserrat", sans-serif; cursor: pointer; transition: background .2s, border-color .2s; }
+.bday-signal button:hover, .bday-signal button:focus-visible { border-color: var(--sakura); background: rgba(243,183,200,.18); }
+.bday-signal button svg { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+.profile-row.bday-age { border-color: #e79bc6; box-shadow: 0 0 0 3px rgba(243,183,200,.28), 0 6px 18px rgba(188,63,123,.14); animation: bdayBreathe 4s ease-in-out infinite; }
+.profile-row.bday-age .profile-value::after { content: "\\2191 new today"; margin-left: 8px; color: var(--accent-dark); text-transform: uppercase; letter-spacing: .1em; font: 700 8px "Montserrat", sans-serif; }
+.bday-petals { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
+.bday-petal { position: absolute; top: 0; left: var(--x); width: var(--size); height: var(--size); fill: var(--tint); stroke: none; opacity: 0;
+    animation: bdayFall var(--dur) linear var(--delay) infinite; will-change: transform, opacity; }
+body.bday-on .celestial-frame { animation: bdayFrame 5s ease-in-out infinite; }
+body.bday-on .mizuki-cutout { opacity: .15; transition: opacity 1.5s ease; }
+body.bday-on .music-button { animation: bdayRing 2.4s ease-out infinite; }
+@keyframes bdayArrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes bdayBlink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes bdayBreathe { 0%, 100% { box-shadow: 0 0 0 3px rgba(243,183,200,.2), 0 6px 18px rgba(188,63,123,.08); } 50% { box-shadow: 0 0 0 5px rgba(243,183,200,.38), 0 8px 22px rgba(188,63,123,.2); } }
+@keyframes bdayFrame { 0%, 100% { box-shadow: 0 0 0 0 rgba(243,183,200,0); border-color: rgba(238,180,211,.58); } 50% { box-shadow: 0 0 24px 3px rgba(243,183,200,.42); border-color: rgba(255,214,232,.9); } }
+@keyframes bdayRing { 0% { box-shadow: 0 0 0 0 rgba(243,183,200,.65), 0 10px 28px rgba(0,0,0,.3); } 100% { box-shadow: 0 0 0 18px rgba(243,183,200,0), 0 10px 28px rgba(0,0,0,.3); } }
+@keyframes bdayFall {
+    0% { opacity: 0; transform: translate3d(0, -8vh, 0) rotate(0deg); }
+    8% { opacity: var(--alpha); }
+    35% { transform: translate3d(calc(var(--drift) * .55), 34vh, 0) rotate(calc(var(--spin) * .35)); }
+    70% { transform: translate3d(calc(var(--drift) * .2), 72vh, 0) rotate(calc(var(--spin) * .7)); }
+    92% { opacity: var(--alpha); }
+    100% { opacity: 0; transform: translate3d(var(--drift), 108vh, 0) rotate(var(--spin)); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bday-signal, .bday-signal-label::after, .profile-row.bday-age, body.bday-on .celestial-frame, body.bday-on .music-button { animation: none !important; }
+    .bday-petals { display: none; }
+}`;
+
+    function injectStyles() {
+        if (byId(STYLE_ID)) return;
+        const style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = CSS;
+        document.head.append(style);
+    }
+
+    /* ---------- reversible text swaps ---------- */
+
+    const swaps = [];
+
+    function swapText(node, text) {
+        if (!node) return;
+        swaps.push({ node, original: node.nodeType === 3 ? node.data : node.textContent });
+        if (node.nodeType === 3) node.data = text; else node.textContent = text;
+    }
+
+    function restoreSwaps() {
+        while (swaps.length) {
+            const { node, original } = swaps.pop();
+            if (node.nodeType === 3) node.data = original; else node.textContent = original;
+        }
+    }
+
+    function firstTextNode(el) {
+        return el ? Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.data.trim()) : null;
+    }
+
+    /* ---------- the message, written in the site's own voice ---------- */
+
+    function mountSignalCard(birth, age) {
+        const panel = document.querySelector('.signal-panel');
+        if (!panel) return;
+        const card = document.createElement('section');
+        card.className = 'bday-signal';
+        card.id = 'bdaySignal';
+        card.setAttribute('role', 'status');
+
+        const label = document.createElement('div');
+        label.className = 'bday-signal-label';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', '#i-sakura');
+        icon.append(use);
+        const labelText = document.createElement('span');
+        labelText.textContent = birth ? `incoming signal \u00B7 ${pad(birth.month)}.${pad(birth.day)}` : 'incoming signal';
+        label.append(icon, labelText);
+
+        const title = document.createElement('h3');
+        title.textContent = age > 0 ? `${CONFIG.name} turns ${age} today.` : `it's ${CONFIG.name}'s birthday.`;
+
+        const body = document.createElement('p');
+        body.textContent = 'another lap around the sun, still awake at 25:00. leave a little signal?';
+
+        card.append(label, title, body);
+
+        const guestbookTab = document.querySelector('[data-page="guestbook"]');
+        if (guestbookTab && !guestbookTab.hidden && !guestbookTab.closest('[hidden]')) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            const buttonIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            buttonIcon.setAttribute('aria-hidden', 'true');
+            const buttonUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+            buttonUse.setAttribute('href', '#i-comment');
+            buttonIcon.append(buttonUse);
+            const buttonText = document.createElement('span');
+            buttonText.textContent = 'open guestbook';
+            button.append(buttonIcon, buttonText);
+            button.addEventListener('click', () => guestbookTab.click());
+            card.append(button);
+        }
+
+        const header = panel.querySelector('header');
+        if (header) header.after(card); else panel.prepend(card);
+    }
+
+    function rewriteChrome(age) {
+        swapText(document.querySelector('.frame-crest strong'), '25:00 BIRTHDAY');
+        swapText(firstTextNode(document.querySelector('.statusbar > span:last-child')), `25:00 \u00B7 happy birthday, ${CONFIG.name}`);
+        swapText(byId('scrapbookStamp'), 'updated at 25:00 \u00B7 birthday edition');
+        swapText(document.querySelector('[data-content="guestbook-intro"]'), `it's ${CONFIG.name}'s birthday. leave a little signal.`);
+        document.querySelectorAll('.scrapbook-item').forEach((item) => {
+            const label = item.querySelector('span');
+            if (label && label.textContent.trim().toLowerCase() === 'on repeat') {
+                swapText(item.querySelector('strong'), 'happy birthday (music box)');
+            }
+        });
+        document.querySelectorAll('.profile-row').forEach((row) => {
+            const label = row.querySelector('.profile-label');
+            if (label && label.textContent.trim() === 'AGE' && age > 0) row.classList.add('bday-age');
+        });
+    }
+
+    let warmedStars = [];
+    function warmStars() {
+        const stars = Array.from(document.querySelectorAll('.signal-stars i'));
+        stars.forEach((star) => {
+            if (Math.random() > CONFIG.starWarmRatio) return;
+            const saved = {
+                star,
+                color: star.style.getPropertyValue('--star-color'),
+                size: star.style.getPropertyValue('--star-size'),
+                glow: star.style.getPropertyValue('--star-glow'),
+                opacity: star.style.getPropertyValue('--star-opacity')
+            };
+            warmedStars.push(saved);
+            star.style.setProperty('--star-color', CONFIG.warmStar);
+            star.style.setProperty('--star-size', `${rand(2.2, 3.2).toFixed(1)}px`);
+            star.style.setProperty('--star-glow', `${rand(6, 9).toFixed(0)}px`);
+            star.style.setProperty('--star-opacity', '0.95');
+        });
+    }
+
+    function restoreStars() {
+        warmedStars.forEach(({ star, color, size, glow, opacity }) => {
+            star.style.setProperty('--star-color', color);
+            star.style.setProperty('--star-size', size);
+            star.style.setProperty('--star-glow', glow);
+            star.style.setProperty('--star-opacity', opacity);
+        });
+        warmedStars = [];
+    }
+
+    function mountPetals() {
+        if (reducedMotion || !document.getElementById('i-petal')) return;
+        const layer = document.createElement('div');
+        layer.className = 'bday-petals';
+        layer.id = 'bdayPetals';
+        layer.setAttribute('aria-hidden', 'true');
+        const small = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+        const count = small ? CONFIG.petalCountSmall : CONFIG.petalCount;
+        const tints = ['var(--sakura)', 'var(--sakura)', 'var(--secondary)', 'var(--primary)'];
+        for (let i = 0; i < count; i += 1) {
+            const petal = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            petal.setAttribute('class', 'bday-petal');
+            const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+            use.setAttribute('href', '#i-petal');
+            petal.append(use);
+            petal.style.setProperty('--x', `${rand(0, 98).toFixed(1)}%`);
+            petal.style.setProperty('--size', `${rand(9, 17).toFixed(1)}px`);
+            petal.style.setProperty('--tint', tints[i % tints.length]);
+            petal.style.setProperty('--alpha', rand(0.55, 0.9).toFixed(2));
+            petal.style.setProperty('--drift', `${rand(-140, 160).toFixed(0)}px`);
+            petal.style.setProperty('--spin', `${rand(180, 540).toFixed(0)}deg`);
+            petal.style.setProperty('--dur', `${rand(15, 26).toFixed(1)}s`);
+            petal.style.setProperty('--delay', `${(-rand(0, 24)).toFixed(1)}s`);
+            layer.append(petal);
+        }
+        document.body.append(layer);
+    }
+
+    let titleObserver = null;
+    function prefixTitle() {
+        const mark = '\u273F ';
+        const apply = () => { if (!document.title.startsWith(mark)) document.title = mark + document.title; };
+        apply();
+        const titleEl = document.querySelector('title');
+        if (!titleEl || !window.MutationObserver) return;
+        titleObserver = new MutationObserver(apply);
+        titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
+    }
+
+    function mountVisuals() {
+        injectStyles();
+        const birth = currentBirth();
+        const age = birth ? new Date().getFullYear() - birth.year : 0;
+        mountSignalCard(birth, age);
+        rewriteChrome(age);
+        warmStars();
+        mountPetals();
+        prefixTitle();
+    }
+
+    function unmountVisuals() {
+        if (titleObserver) titleObserver.disconnect();
+        titleObserver = null;
+        document.title = document.title.replace(/^\u273F /, '');
+        restoreSwaps();
+        restoreStars();
+        document.querySelectorAll('.profile-row.bday-age').forEach((row) => row.classList.remove('bday-age'));
+        ['bdaySignal', 'bdayPetals'].forEach((id) => { const el = byId(id); if (el) el.remove(); });
+    }
+
+    /* ---------- music button integration ---------- */
+
+    function syncToggleUI() {
+        const toggle = byId('musicToggle');
+        const status = byId('musicStatus');
+        if (!toggle) return;
+        const playing = Jingle.isPlaying();
+        const label = modeOn
+            ? (playing ? 'Pause birthday song' : 'Play birthday song')
+            : 'Play background music';
+        toggle.setAttribute('aria-pressed', String(playing));
+        toggle.setAttribute('aria-label', label);
+        if (status) status.textContent = modeOn ? `Birthday song ${playing ? 'playing' : 'paused'}` : 'Background music paused';
+    }
+
+    function musicAllowed() {
+        const toggle = byId('musicToggle');
+        return !!toggle && !toggle.hidden;
+    }
+
+    let gestureArmed = false;
+    function armGesture() {
+        if (gestureArmed) return;
+        gestureArmed = true;
+        const events = ['pointerup', 'mousedown', 'keydown', 'touchend', 'click'];
+        const handler = (event) => {
+            if (event.target && event.target.closest && event.target.closest('#musicToggle')) return;
+            events.forEach((name) => window.removeEventListener(name, handler, true));
+            gestureArmed = false;
+            if (modeOn && !userMuted) Jingle.start().then(syncToggleUI);
+        };
+        events.forEach((name) => window.addEventListener(name, handler, { capture: true, passive: true }));
+        log('waiting for first user gesture to start audio');
+    }
+
+    async function startMusicFlow() {
+        if (userMuted || !musicAllowed()) { syncToggleUI(); return; }
+        const ok = await Jingle.start();
+        if (ok) syncToggleUI(); else armGesture();
+    }
+
+    function onToggleClick(event) {
+        const target = event.target && event.target.closest ? event.target.closest('#musicToggle') : null;
+        if (!target || !modeOn) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (Jingle.isPlaying()) {
+            userMuted = true;
+            store.set(CONFIG.muteKey, '1');
+            Jingle.stop();
+            syncToggleUI();
+        } else {
+            userMuted = false;
+            store.set(CONFIG.muteKey, '0');
+            Jingle.start().then(syncToggleUI);
+        }
+    }
+
+    /* ---------- controller ---------- */
+
+    let modeOn = false;
+    let userMuted = store.get(CONFIG.muteKey) === '1';
+
+    function activate() {
+        if (modeOn) return;
+        modeOn = true;
+        document.body.classList.add('bday-on');
+        try { mountVisuals(); } catch (error) { warn('visuals failed:', error.message); }
+        const bg = byId('backgroundMusic');
+        if (bg && !bg.paused) bg.pause();
+        startMusicFlow();
+        window.setTimeout(syncToggleUI, 80);
+        log('birthday mode ON');
+    }
+
+    function deactivate() {
+        if (!modeOn) return;
+        modeOn = false;
+        document.body.classList.remove('bday-on');
+        Jingle.stop();
+        unmountVisuals();
+        syncToggleUI();
+        log('birthday mode OFF');
+    }
+
+    function evaluate() {
+        let shouldRun = forcedState();
+        if (shouldRun === null) {
+            const birth = currentBirth();
+            shouldRun = birth ? isBirthdayToday(birth, new Date()) : false;
+        }
+        if (shouldRun && !modeOn) activate();
+        else if (!shouldRun && modeOn) deactivate();
+    }
+
+    function init() {
+        document.addEventListener('click', onToggleClick, true);
+        const bg = byId('backgroundMusic');
+        if (bg) bg.addEventListener('pause', () => { if (modeOn) window.setTimeout(syncToggleUI, 0); });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) evaluate(); });
+        evaluate();
+        window.setInterval(evaluate, CONFIG.checkIntervalMs);
+    }
+
+    window.ALEAF_BIRTHDAY = {
+        isActive: () => modeOn,
+        isPlaying: () => Jingle.isPlaying(),
+        start: () => Jingle.start().then((ok) => { syncToggleUI(); return ok; }),
+        stop: () => { Jingle.stop(); syncToggleUI(); },
+        evaluate
+    };
+
+    (window.ALEAF_CONTENT_READY || Promise.resolve())
+        .then(init)
+        .catch((error) => warn('init failed:', error && error.message));
+})();
