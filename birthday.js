@@ -339,24 +339,14 @@ body.bday-on .music-button { box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 10px
             card.append(button);
         }
 
-        // Place the compact birthday note directly after the Discord account card.
-        const accountLabel = Array.from(panel.querySelectorAll('*')).find((el) =>
-            el.children.length === 0 && /discord account/i.test((el.textContent || '').trim())
-        );
-        let accountCard = accountLabel && accountLabel.closest(
-            '.discord-card, .discord-account, .discord-panel, .account-card, .discord-profile'
-        );
-        if (!accountCard && accountLabel) {
-            accountCard = accountLabel;
-            for (let i = 0; i < 4 && accountCard.parentElement && accountCard.parentElement !== panel; i += 1) {
-                accountCard = accountCard.parentElement;
-            }
-        }
-        if (accountCard && accountCard.parentElement) {
-            accountCard.after(card);
+        // The Discord presence block is the exact anchor in index.html.
+        // Insert after the whole account/activity card, not after the panel heading.
+        const discordPresence = document.getElementById('discordPresence');
+        if (discordPresence && panel.contains(discordPresence)) {
+            discordPresence.after(card);
         } else {
-            const header = panel.querySelector('header');
-            if (header) header.after(card); else panel.append(card);
+            // Keep it at the end of the live-signal panel if the Discord widget is unavailable.
+            panel.append(card);
         }
     }
 
