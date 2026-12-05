@@ -11,7 +11,7 @@
  *   - the mp3 is replaced by a music-box Happy Birthday synthesised with Web Audio
  *     (no audio file), controlled by the existing music button
  *
- * Triggers on site.birthDate (month + day, browser local time) and switches by
+ * Triggers on site.birthDate (month + day, Asia/Jakarta / GMT+7) and switches by
  * itself when midnight passes while the page is open.
  *
  * Testing: ?birthday=1 forces on, ?birthday=0 forces off, ?bdaydebug=1 logs.
@@ -22,6 +22,7 @@
 
     const CONFIG = {
         forceParam: 'birthday',
+        timeZone: 'Asia/Jakarta',
         debugParam: 'bdaydebug',
         checkIntervalMs: 15000,
         name: 'a leaf',
@@ -69,12 +70,22 @@
 
     function isLeap(year) { return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0; }
 
+    function getBirthdayClock(now = new Date()) {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: CONFIG.timeZone,
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric'
+        }).formatToParts(now);
+        const value = (type) => Number(parts.find((part) => part.type === type).value);
+        return { year: value('year'), month: value('month'), day: value('day') };
+    }
+
     function isBirthdayToday(birth, now) {
-        const month = now.getMonth() + 1;
-        const day = now.getDate();
-        if (birth.month === month && birth.day === day) return true;
+        const today = getBirthdayClock(now);
+        if (birth.month === today.month && birth.day === today.day) return true;
         // Feb 29 birthdays are marked on Feb 28 in non-leap years.
-        return birth.month === 2 && birth.day === 29 && month === 2 && day === 28 && !isLeap(now.getFullYear());
+        return birth.month === 2 && birth.day === 29 && today.month === 2 && today.day === 28 && !isLeap(today.year);
     }
 
     function currentBirth() {
@@ -433,7 +444,7 @@ body.bday-on .music-button { border-color: rgba(221,170,204,.45); }
     function mountVisuals() {
         injectStyles();
         const birth = currentBirth();
-        const age = birth ? new Date().getFullYear() - birth.year : 0;
+        const age = birth ? getBirthdayClock().year - birth.year : 0;
         mountSignalCard(birth, age);
         rewriteChrome(age);
         warmStars();
