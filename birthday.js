@@ -28,9 +28,9 @@
         tempoBpm: 100,
         volume: 0.26,
         loopGapBeats: 3,
-        lookaheadSec: 3,
-        petalCount: 16,
-        petalCountSmall: 9,
+        lookaheadSec: 1.25,
+        petalCount: 7,
+        petalCountSmall: 4,
         starWarmRatio: 0.35,
         warmStar: '#ffe3a8',
         muteKey: 'aleaf-bday-muted'
@@ -124,28 +124,21 @@
             osc.onended = () => { active.delete(osc); try { osc.disconnect(); } catch (_) { /* already gone */ } };
         }
 
-        // Music-box tone: pure fundamental plus a short bright partial, struck and left to ring.
+        // Lightweight bell: one oscillator per note instead of three.
         function bell(f, t, ring, level) {
-            const parts = [
-                { ratio: 1, gain: 1, ringScale: 1 },
-                { ratio: 4, gain: 0.16, ringScale: 0.3 },
-                { ratio: 2, gain: 0.12, ringScale: 0.5 }
-            ];
-            parts.forEach((part) => {
-                const osc = ctx.createOscillator();
-                const env = ctx.createGain();
-                osc.type = 'sine';
-                osc.frequency.value = f * part.ratio;
-                osc.connect(env);
-                env.connect(master);
-                const len = ring * part.ringScale;
-                env.gain.setValueAtTime(0.0001, t);
-                env.gain.exponentialRampToValueAtTime(level * part.gain, t + 0.006);
-                env.gain.exponentialRampToValueAtTime(0.0001, t + len);
-                track(osc);
-                osc.start(t);
-                osc.stop(t + len + 0.05);
-            });
+            const osc = ctx.createOscillator();
+            const env = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f, t);
+            osc.connect(env);
+            env.connect(master);
+            const len = Math.min(ring, 1.35);
+            env.gain.setValueAtTime(0.0001, t);
+            env.gain.exponentialRampToValueAtTime(Math.max(level * 0.42, 0.0002), t + 0.012);
+            env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+            track(osc);
+            osc.start(t);
+            osc.stop(t + len + 0.03);
         }
 
         function scheduleLoop(requestedStart) {
@@ -159,10 +152,9 @@
             });
             BARS.forEach((bar, index) => {
                 const barStart = startAt + (1 + index * 3) * beat;
-                bell(freq(bar.bass), barStart, beat * 2.2, 0.42);
-                [1, 2].forEach((offset) => {
-                    bar.chord.forEach((note) => bell(freq(note), barStart + offset * beat, beat * 1.1, 0.12));
-                });
+                bell(freq(bar.bass), barStart, beat * 1.8, 0.28);
+                // One soft chord tone per bar instead of six extra voices.
+                bell(freq(bar.chord[0]), barStart + beat, beat * 1.1, 0.075);
             });
             nextStart = startAt + (MELODY_BEATS + CONFIG.loopGapBeats) * beat;
             log('loop scheduled, next at', nextStart.toFixed(2));
@@ -204,7 +196,7 @@
             comp.connect(c.destination);
             playing = true;
             scheduleLoop(c.currentTime + 0.1);
-            timer = window.setInterval(tick, 250);
+            timer = window.setInterval(tick, 400);
             log('jingle started');
             return true;
         }
@@ -236,26 +228,27 @@
 
     const STYLE_ID = 'bdayStyles';
     const CSS = `
-.bday-signal { position: relative; z-index: 1; margin-top: 12px; padding: 14px 16px 15px; border: 1px solid rgba(243,183,200,.42); border-radius: 8px;
-    background: linear-gradient(150deg, rgba(243,183,200,.13), rgba(136,68,153,.1)); animation: bdayArrive .9s ease both; }
+.bday-signal { position: relative; z-index: 1; margin-top: 10px; padding: 10px 13px 11px; border: 1px solid rgba(243,183,200,.38); border-radius: 12px;
+    background: linear-gradient(120deg, rgba(243,183,200,.10), rgba(136,68,153,.08)); }
+@media (min-width: 641px) { .bday-signal { padding: 12px 15px; } }
 .bday-signal::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,227,168,.7), transparent); }
 .bday-signal-label { display: flex; align-items: center; gap: 6px; color: var(--primary); text-transform: uppercase; letter-spacing: .14em; font: 700 8px "Montserrat", sans-serif; }
 .bday-signal-label svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
-.bday-signal-label::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: #ffe3a8; box-shadow: 0 0 8px 2px rgba(255,227,168,.6); animation: bdayBlink 2.4s ease-in-out infinite; }
-.bday-signal h3 { margin: 7px 0 0; color: #fff; font: 600 italic 25px/1.15 "Cormorant Garamond", serif; letter-spacing: -.01em; }
-.bday-signal p { margin: 6px 0 0; color: var(--night-muted); font: 500 12px/1.5 "Nunito", sans-serif; }
-.bday-signal button { margin-top: 11px; min-height: 30px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(243,183,200,.45); border-radius: 999px;
+.bday-signal-label::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: #ffe3a8; box-shadow: 0 0 5px 1px rgba(255,227,168,.45); }
+.bday-signal h3 { margin: 4px 0 0; color: #fff; font: 600 italic 21px/1.12 "Cormorant Garamond", serif; letter-spacing: -.01em; }
+.bday-signal p { margin: 4px 0 0; color: var(--night-muted); font: 500 11px/1.4 "Nunito", sans-serif; }
+.bday-signal button { margin-top: 8px; min-height: 27px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(243,183,200,.45); border-radius: 999px;
     color: #f5d7e7; background: rgba(0,0,0,.15); text-transform: uppercase; letter-spacing: .12em; font: 700 8px "Montserrat", sans-serif; cursor: pointer; transition: background .2s, border-color .2s; }
 .bday-signal button:hover, .bday-signal button:focus-visible { border-color: var(--sakura); background: rgba(243,183,200,.18); }
 .bday-signal button svg { width: 11px; height: 11px; fill: currentColor; stroke: none; }
-.profile-row.bday-age { border-color: #e79bc6; box-shadow: 0 0 0 3px rgba(243,183,200,.28), 0 6px 18px rgba(188,63,123,.14); animation: bdayBreathe 4s ease-in-out infinite; }
+.profile-row.bday-age { border-color: #e79bc6; box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 4px 12px rgba(188,63,123,.10); }
 .profile-row.bday-age .profile-value::after { content: "\\2191 new today"; margin-left: 8px; color: var(--accent-dark); text-transform: uppercase; letter-spacing: .1em; font: 700 8px "Montserrat", sans-serif; }
 .bday-petals { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
 .bday-petal { position: absolute; top: 0; left: var(--x); width: var(--size); height: var(--size); fill: var(--tint); stroke: none; opacity: 0;
     animation: bdayFall var(--dur) linear var(--delay) infinite; will-change: transform, opacity; }
-body.bday-on .celestial-frame { animation: bdayFrame 5s ease-in-out infinite; }
-body.bday-on .mizuki-cutout { opacity: .15; transition: opacity 1.5s ease; }
-body.bday-on .music-button { animation: bdayRing 2.4s ease-out infinite; }
+body.bday-on .celestial-frame { border-color: rgba(243,183,200,.72); }
+body.bday-on .mizuki-cutout { opacity: .15; }
+body.bday-on .music-button { box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 10px 28px rgba(0,0,0,.3); }
 @keyframes bdayArrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes bdayBlink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @keyframes bdayBreathe { 0%, 100% { box-shadow: 0 0 0 3px rgba(243,183,200,.2), 0 6px 18px rgba(188,63,123,.08); } 50% { box-shadow: 0 0 0 5px rgba(243,183,200,.38), 0 8px 22px rgba(188,63,123,.2); } }
@@ -264,15 +257,13 @@ body.bday-on .music-button { animation: bdayRing 2.4s ease-out infinite; }
 @keyframes bdayFall {
     0% { opacity: 0; transform: translate3d(0, -8vh, 0) rotate(0deg); }
     8% { opacity: var(--alpha); }
-    35% { transform: translate3d(calc(var(--drift) * .55), 34vh, 0) rotate(calc(var(--spin) * .35)); }
-    70% { transform: translate3d(calc(var(--drift) * .2), 72vh, 0) rotate(calc(var(--spin) * .7)); }
     92% { opacity: var(--alpha); }
     100% { opacity: 0; transform: translate3d(var(--drift), 108vh, 0) rotate(var(--spin)); }
 }
 @media (prefers-reduced-motion: reduce) {
     .bday-signal, .bday-signal-label::after, .profile-row.bday-age, body.bday-on .celestial-frame, body.bday-on .music-button { animation: none !important; }
     .bday-petals { display: none; }
-}`;
+}
 
     function injectStyles() {
         if (byId(STYLE_ID)) return;
@@ -348,8 +339,25 @@ body.bday-on .music-button { animation: bdayRing 2.4s ease-out infinite; }
             card.append(button);
         }
 
-        const header = panel.querySelector('header');
-        if (header) header.after(card); else panel.prepend(card);
+        // Place the compact birthday note directly after the Discord account card.
+        const accountLabel = Array.from(panel.querySelectorAll('*')).find((el) =>
+            el.children.length === 0 && /discord account/i.test((el.textContent || '').trim())
+        );
+        let accountCard = accountLabel && accountLabel.closest(
+            '.discord-card, .discord-account, .discord-panel, .account-card, .discord-profile'
+        );
+        if (!accountCard && accountLabel) {
+            accountCard = accountLabel;
+            for (let i = 0; i < 4 && accountCard.parentElement && accountCard.parentElement !== panel; i += 1) {
+                accountCard = accountCard.parentElement;
+            }
+        }
+        if (accountCard && accountCard.parentElement) {
+            accountCard.after(card);
+        } else {
+            const header = panel.querySelector('header');
+            if (header) header.after(card); else panel.append(card);
+        }
     }
 
     function rewriteChrome(age) {
