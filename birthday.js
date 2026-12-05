@@ -240,6 +240,69 @@
     const STYLE_ID = 'bdayStyles';
     const CSS = `
 /* Birthday treatment: nightcord plum + sakura + warm paper */
+/* Temporary birthday palette: warm sakura, rose-plum and candlelight.
+   Scoped to body.bday-on so the original site theme returns when the day ends. */
+body.bday-on {
+    --canvas: #1b1420;
+    --surface: #302034;
+    --surface-raised: #49304a;
+    --window: #fff7f5;
+    --window-soft: #ffedf0;
+    --ink: #422b3c;
+    --muted: #8b687a;
+    --primary: #f0b6c8;
+    --secondary: #ffe5e9;
+    --accent: #a04d79;
+    --accent-dark: #78375f;
+    --background: #fff7f5;
+    --sakura: #ffc1ce;
+    --line: #e6b6c8;
+    --night-text: #fff9f7;
+    --night-muted: #e4c6d0;
+    --focus: #ffc1ce;
+    --shadow: rgba(20, 8, 17, .48);
+}
+body.bday-on .browser { background: var(--window); border-color: var(--line); }
+body.bday-on .browser-chrome {
+    border-color: rgba(240,182,200,.48);
+    background: linear-gradient(105deg, #24182b, #3a2439 55%, #4b2c43);
+}
+body.bday-on .page-panel,
+body.bday-on .archive-panel,
+body.bday-on .signal-panel,
+body.bday-on .notes-panel,
+body.bday-on .scrapbook-panel,
+body.bday-on .links-panel {
+    border-color: rgba(160,77,121,.28);
+}
+body.bday-on .archive-panel,
+body.bday-on .signal-panel,
+body.bday-on .notes-panel,
+body.bday-on .scrapbook-panel,
+body.bday-on .links-panel {
+    background-color: var(--window);
+}
+body.bday-on .statusbar {
+    color: #765265;
+    border-color: #e8c1d0;
+    background: linear-gradient(90deg, #fff0f2, #f8dfe8 55%, #f5e5e9);
+}
+body.bday-on .tab-strip button[aria-selected="true"],
+body.bday-on .bookmark-item[aria-selected="true"] {
+    color: #fff7f5;
+    border-color: #e9a9c0;
+    background: linear-gradient(135deg, #874365, #b96b8d);
+}
+body.bday-on .music-button {
+    color: #fff9f7;
+    border-color: #e8a9c0;
+    background: linear-gradient(145deg, #d17b9e, #81456f);
+    box-shadow: 0 8px 24px rgba(111,48,79,.28), inset 0 1px rgba(255,255,255,.38);
+}
+body.bday-on :is(button, a, input, textarea, select):focus-visible {
+    outline-color: var(--focus);
+}
+
 .bday-signal { position: relative; z-index: 1; isolation: isolate; overflow: hidden; margin-top: 10px; padding: 11px 13px 12px; border: 1px solid rgba(221,170,204,.42); border-radius: 13px; background: linear-gradient(125deg, rgba(221,170,204,.12), rgba(136,68,153,.12)), var(--surface); box-shadow: inset 0 1px rgba(255,248,252,.05), 0 5px 16px rgba(7,4,10,.16); }
 .bday-signal::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, var(--accent-dark), var(--primary) 42%, var(--sakura) 72%, transparent); }
 .bday-signal::after { content: '✿'; position: absolute; z-index: -1; right: 13px; bottom: -19px; color: var(--sakura); opacity: .075; font: 400 76px/1 'Cormorant Garamond', serif; pointer-events: none; }
