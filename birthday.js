@@ -29,8 +29,8 @@
         volume: 0.26,
         loopGapBeats: 3,
         lookaheadSec: 1.25,
-        petalCount: 7,
-        petalCountSmall: 4,
+        petalCount: 5,
+        petalCountSmall: 2,
         starWarmRatio: 0.35,
         warmStar: '#ffe3a8',
         muteKey: 'aleaf-bday-muted'
@@ -228,42 +228,31 @@
 
     const STYLE_ID = 'bdayStyles';
     const CSS = `
-.bday-signal { position: relative; z-index: 1; margin-top: 10px; padding: 10px 13px 11px; border: 1px solid rgba(243,183,200,.38); border-radius: 12px;
-    background: linear-gradient(120deg, rgba(243,183,200,.10), rgba(136,68,153,.08)); }
-@media (min-width: 641px) { .bday-signal { padding: 12px 15px; } }
-.bday-signal::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,227,168,.7), transparent); }
-.bday-signal-label { display: flex; align-items: center; gap: 6px; color: var(--primary); text-transform: uppercase; letter-spacing: .14em; font: 700 8px "Montserrat", sans-serif; }
+/* Birthday treatment: nightcord plum + sakura + warm paper */
+.bday-signal { position: relative; z-index: 1; isolation: isolate; overflow: hidden; margin-top: 10px; padding: 11px 13px 12px; border: 1px solid rgba(221,170,204,.42); border-radius: 13px; background: linear-gradient(125deg, rgba(221,170,204,.12), rgba(136,68,153,.12)), var(--surface); box-shadow: inset 0 1px rgba(255,248,252,.05), 0 5px 16px rgba(7,4,10,.16); }
+.bday-signal::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, var(--accent-dark), var(--primary) 42%, var(--sakura) 72%, transparent); }
+.bday-signal::after { content: '✿'; position: absolute; z-index: -1; right: 13px; bottom: -19px; color: var(--sakura); opacity: .075; font: 400 76px/1 'Cormorant Garamond', serif; pointer-events: none; }
+@media (min-width: 641px) { .bday-signal { padding: 12px 15px 13px; } }
+.bday-signal-label { display: flex; align-items: center; gap: 7px; color: var(--primary); text-transform: uppercase; letter-spacing: .14em; font: 700 8px 'Montserrat', sans-serif; }
 .bday-signal-label svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
-.bday-signal-label::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: #ffe3a8; box-shadow: 0 0 5px 1px rgba(255,227,168,.45); }
-.bday-signal h3 { margin: 4px 0 0; color: #fff; font: 600 italic 21px/1.12 "Cormorant Garamond", serif; letter-spacing: -.01em; }
-.bday-signal p { margin: 4px 0 0; color: var(--night-muted); font: 500 11px/1.4 "Nunito", sans-serif; }
-.bday-signal button { margin-top: 8px; min-height: 27px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(243,183,200,.45); border-radius: 999px;
-    color: #f5d7e7; background: rgba(0,0,0,.15); text-transform: uppercase; letter-spacing: .12em; font: 700 8px "Montserrat", sans-serif; cursor: pointer; transition: background .2s, border-color .2s; }
-.bday-signal button:hover, .bday-signal button:focus-visible { border-color: var(--sakura); background: rgba(243,183,200,.18); }
+.bday-signal-label::after { content: ''; width: 5px; height: 5px; margin-left: auto; border-radius: 50%; background: var(--sakura); box-shadow: 0 0 0 3px rgba(243,183,200,.10); }
+.bday-signal h3 { margin: 5px 0 0; color: var(--night-text); font: 600 italic 21px/1.12 'Cormorant Garamond', serif; letter-spacing: -.01em; }
+.bday-signal p { margin: 5px 0 0; max-width: 38em; color: var(--night-muted); font: 500 11px/1.45 'Nunito', sans-serif; }
+.bday-signal button { margin-top: 9px; min-height: 29px; padding: 0 13px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(221,170,204,.48); border-radius: 999px; color: var(--secondary); background: rgba(221,170,204,.08); text-transform: uppercase; letter-spacing: .11em; font: 700 8px 'Montserrat', sans-serif; cursor: pointer; transition: background-color .18s ease, border-color .18s ease, transform .18s ease; }
+.bday-signal button:hover, .bday-signal button:focus-visible { border-color: var(--sakura); background: rgba(243,183,200,.16); }
+.bday-signal button:active { transform: translateY(1px); }
 .bday-signal button svg { width: 11px; height: 11px; fill: currentColor; stroke: none; }
-.profile-row.bday-age { border-color: #e79bc6; box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 4px 12px rgba(188,63,123,.10); }
-.profile-row.bday-age .profile-value::after { content: "\\2191 new today"; margin-left: 8px; color: var(--accent-dark); text-transform: uppercase; letter-spacing: .1em; font: 700 8px "Montserrat", sans-serif; }
-.bday-petals { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
-.bday-petal { position: absolute; top: 0; left: var(--x); width: var(--size); height: var(--size); fill: var(--tint); stroke: none; opacity: 0;
-    animation: bdayFall var(--dur) linear var(--delay) infinite; will-change: transform, opacity; }
-body.bday-on .celestial-frame { border-color: rgba(243,183,200,.72); }
+.profile-row.bday-age { border-color: rgba(221,170,204,.75); box-shadow: inset 2px 0 var(--sakura); }
+.profile-row.bday-age .profile-value::after { content: '\\2191 new today'; margin-left: 8px; color: var(--primary); text-transform: uppercase; letter-spacing: .1em; font: 700 8px 'Montserrat', sans-serif; }
+.bday-petals { position: fixed; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; contain: layout paint; isolation: isolate; }
+.bday-petal { position: absolute; top: -24px; left: var(--x); width: var(--size); height: var(--size); opacity: 0; color: var(--tint); fill: currentColor; stroke: none; animation: bdayFall var(--dur) linear var(--delay) infinite; will-change: transform, opacity; backface-visibility: hidden; }
+.bday-petal-shape { display: block; width: 100%; height: 100%; overflow: visible; animation: bdayFlutter var(--flutter) ease-in-out var(--delay) infinite alternate; transform-origin: 50% 50%; backface-visibility: hidden; }
+body.bday-on .celestial-frame { border-color: rgba(221,170,204,.7); }
 body.bday-on .mizuki-cutout { opacity: .15; }
-body.bday-on .music-button { box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 10px 28px rgba(0,0,0,.3); }
-@keyframes bdayArrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes bdayBlink { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-@keyframes bdayBreathe { 0%, 100% { box-shadow: 0 0 0 3px rgba(243,183,200,.2), 0 6px 18px rgba(188,63,123,.08); } 50% { box-shadow: 0 0 0 5px rgba(243,183,200,.38), 0 8px 22px rgba(188,63,123,.2); } }
-@keyframes bdayFrame { 0%, 100% { box-shadow: 0 0 0 0 rgba(243,183,200,0); border-color: rgba(238,180,211,.58); } 50% { box-shadow: 0 0 24px 3px rgba(243,183,200,.42); border-color: rgba(255,214,232,.9); } }
-@keyframes bdayRing { 0% { box-shadow: 0 0 0 0 rgba(243,183,200,.65), 0 10px 28px rgba(0,0,0,.3); } 100% { box-shadow: 0 0 0 18px rgba(243,183,200,0), 0 10px 28px rgba(0,0,0,.3); } }
-@keyframes bdayFall {
-    0% { opacity: 0; transform: translate3d(0, -8vh, 0) rotate(0deg); }
-    8% { opacity: var(--alpha); }
-    92% { opacity: var(--alpha); }
-    100% { opacity: 0; transform: translate3d(var(--drift), 108vh, 0) rotate(var(--spin)); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .bday-signal, .bday-signal-label::after, .profile-row.bday-age, body.bday-on .celestial-frame, body.bday-on .music-button { animation: none !important; }
-    .bday-petals { display: none; }
-}
+body.bday-on .music-button { border-color: rgba(221,170,204,.45); }
+@keyframes bdayFall { 0% { opacity: 0; transform: translate3d(0,0,0); } 7% { opacity: var(--alpha); } 93% { opacity: var(--alpha); } 100% { opacity: 0; transform: translate3d(0,112vh,0); } }
+@keyframes bdayFlutter { 0% { transform: translate3d(-13px,0,0) rotate(-32deg); } 100% { transform: translate3d(13px,0,0) rotate(32deg); } }
+@media (prefers-reduced-motion: reduce) { .bday-signal, .bday-signal-label::after, .profile-row.bday-age, body.bday-on .celestial-frame, body.bday-on .music-button { animation: none !important; } .bday-petals { display: none; } }
 `;
 
     function injectStyles() {
@@ -406,21 +395,25 @@ body.bday-on .music-button { box-shadow: 0 0 0 2px rgba(243,183,200,.22), 0 10px
         layer.setAttribute('aria-hidden', 'true');
         const small = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
         const count = small ? CONFIG.petalCountSmall : CONFIG.petalCount;
-        const tints = ['var(--sakura)', 'var(--sakura)', 'var(--secondary)', 'var(--primary)'];
+        const tints = ['var(--sakura)', 'var(--primary)', 'var(--secondary)', 'var(--sakura)'];
         for (let i = 0; i < count; i += 1) {
-            const petal = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            petal.setAttribute('class', 'bday-petal');
+            // Separate vertical travel from gentle flutter to avoid transform conflicts.
+            const petal = document.createElement('div');
+            petal.className = 'bday-petal';
+            const shape = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            shape.setAttribute('class', 'bday-petal-shape');
+            shape.setAttribute('viewBox', '0 0 24 24');
             const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
             use.setAttribute('href', '#i-petal');
-            petal.append(use);
-            petal.style.setProperty('--x', `${rand(0, 98).toFixed(1)}%`);
-            petal.style.setProperty('--size', `${rand(9, 17).toFixed(1)}px`);
+            shape.append(use);
+            petal.append(shape);
+            petal.style.setProperty('--x', rand(4, 96).toFixed(1) + '%');
+            petal.style.setProperty('--size', rand(9, 14).toFixed(1) + 'px');
             petal.style.setProperty('--tint', tints[i % tints.length]);
-            petal.style.setProperty('--alpha', rand(0.55, 0.9).toFixed(2));
-            petal.style.setProperty('--drift', `${rand(-140, 160).toFixed(0)}px`);
-            petal.style.setProperty('--spin', `${rand(180, 540).toFixed(0)}deg`);
-            petal.style.setProperty('--dur', `${rand(15, 26).toFixed(1)}s`);
-            petal.style.setProperty('--delay', `${(-rand(0, 24)).toFixed(1)}s`);
+            petal.style.setProperty('--alpha', rand(0.38, 0.68).toFixed(2));
+            petal.style.setProperty('--dur', rand(22, 34).toFixed(1) + 's');
+            petal.style.setProperty('--flutter', rand(3.8, 6.2).toFixed(1) + 's');
+            petal.style.setProperty('--delay', '-' + rand(0, 28).toFixed(1) + 's');
             layer.append(petal);
         }
         document.body.append(layer);
